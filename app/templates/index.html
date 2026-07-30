@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TourPlanner</title>
+<style>
+  :root { --ink:#1c1917; --muted:#78716c; --line:#e7e5e4; --bg:#faf9f7; --accent:#0f766e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.6 -apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  .wrap { max-width:720px; margin:0 auto; padding:48px 20px 80px; }
+  h1 { font-size:1.8rem; margin:0 0 4px; letter-spacing:-.02em; }
+  .sub { color:var(--muted); margin-bottom:28px; }
+
+  form.ask { display:flex; gap:8px; }
+  input[type=text], input[type=date], input[type=number], select {
+    font:inherit; padding:11px 13px; border:1px solid var(--line); border-radius:9px;
+    background:#fff; color:inherit; width:100%; }
+  input:focus, select:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  button { font:inherit; font-weight:600; padding:11px 20px; border:0; border-radius:9px;
+           background:var(--accent); color:#fff; cursor:pointer; white-space:nowrap; }
+  button:disabled { opacity:.5; cursor:default; }
+
+  .hint { color:var(--muted); font-size:.85rem; margin-top:10px; }
+  .hint b { font-weight:600; color:var(--ink); cursor:pointer; border-bottom:1px dotted var(--muted); }
+
+  section { margin-top:32px; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; }
+  .panel h2 { font-size:1.05rem; margin:0 0 16px; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+  .row label { flex:1 1 150px; font-size:.85rem; color:var(--muted); }
+  .row label span { display:block; margin-bottom:5px; }
+
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:10px; }
+  .card h3 { margin:0 0 4px; font-size:1.02rem; }
+  .card h3 a { color:inherit; text-decoration:none; border-bottom:1px solid var(--line); }
+  .card p { margin:0 0 6px; color:var(--muted); font-size:.9rem; }
+  .card .meta { font-size:.84rem; color:var(--muted); }
+  .card .meta b { color:var(--ink); }
+
+  .steps { list-style:none; padding:0; margin:0; font-size:.9rem; }
+  .steps li { padding:4px 0; color:var(--muted); }
+  .steps li::before { content:"✓ "; color:var(--accent); }
+  .err { color:#b91c1c; }
+  .result a { color:var(--accent); font-weight:600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>TourPlanner</h1>
+<div class="sub">Gõ một câu — hệ thống tự hiểu bạn muốn tìm nhanh hay lên cả kế hoạch.</div>
+
+<form class="ask" onsubmit="onAsk(event)">
+  <input type="text" id="prompt" placeholder="vd: tìm quán bún chả ngon ở Hà Nội" autofocus>
+  <button id="askBtn">Tìm</button>
+</form>
+<div class="hint">
+  Thử: <b onclick="fill(this)">quán chay ngon ở Huế</b> ·
+  <b onclick="fill(this)">lên kế hoạch 3 ngày ở Đà Nẵng</b>
+</div>
+
+<section id="out"></section>
+
+</div>
+<script>
+const out = document.getElementById("out");
+const btn = document.getElementById("askBtn");
+let pendingCity = "", pendingDays = 3;
+
+function fill(el) { document.getElementById("prompt").value = el.textContent.trim(); }
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function busy(on, label) { btn.disabled = on; btn.textContent = on ? label : "Tìm"; }
+
+async function onAsk(e) {
+  e.preventDefault();
+  const prompt = document.getElementById("prompt").value.trim();
+  if (!prompt) return;
+
+  busy(true, "Đang đọc…");
+  out.innerHTML = "";
+  try {
+    const intent = await post("/api/route", { prompt });
+    if (intent.kind === "quick") await runQuick(intent.quick);
+    else showPlanForm(intent);
+  } catch (err) {
+    out.innerHTML = `<p class="err">Lỗi: ${esc(err.message)}</p>`;
+  } finally {
+    busy(false);
+  }
+}
+
+// ---------- truy vấn nhanh ----------
+async function runQuick(q) {
+  if (!q.city) {
+    out.innerHTML = `<p>Bạn muốn tìm ở thành phố nào?</p>
+      <form class="ask" onsubmit="askCity(event)">
+        <input type="text" id="cityIn" placeholder="vd: Hà Nội" autofocus>
+        <button>Tiếp tục</button></form>`;
+    window._pendingQuick = q;
+    return;
+  }
+  busy(true, "Đang tìm…");
+  out.innerHTML = `<p class="sub">Đang tìm ${esc(q.category === "food" ? "quán ăn" : q.category === "stay" ? "chỗ ở" : "địa điểm")} tại ${esc(q.city)}…</p>`;
+  const data = await post("/api/quick", q);
+  out.innerHTML = data.places.map(p => `
+    <div class="card">
+      <h3><a href="${esc(p.maps_url)}" target="_blank" rel="noopener">${esc(p.name)}</a></h3>
+      <p>${esc(p.why)}</p>
+      <div class="meta"><b>${esc(p.price_text)}</b>${p.rating ? " · " + esc(p.rating) + "/5" : ""}${p.area ? " · " + esc(p.area) : ""}${p.source_url ? ` · <a href="${esc(p.source_url)}" target="_blank" rel="noopener">nguồn</a>` : ""}</div>
+    </div>`).join("") || "<p>Không tìm thấy kết quả.</p>";
+}
+
+function askCity(e) {
+  e.preventDefault();
+  const q = window._pendingQuick;
+  q.city = document.getElementById("cityIn").value.trim();
+  if (q.city) runQuick(q).finally(() => busy(false));
+}
+
+// ---------- plan đầy đủ ----------
+function showPlanForm(intent) {
+  pendingCity = intent.city || "";
+  pendingDays = intent.days || 3;
+  const o = intent.options || {};
+  const pick = (name, list) => `<label><span>${name}</span><select id="pref_${name}">
+      <option value="">Không yêu cầu</option>
+      ${(list || []).map(v => `<option>${esc(v)}</option>`).join("")}</select></label>`;
+
+  out.innerHTML = `<div class="panel">
+    <h2>Vài thông tin nữa để lên kế hoạch</h2>
+    <div class="row">
+      <label><span>Thành phố</span><input type="text" id="f_city" value="${esc(pendingCity)}"></label>
+      <label><span>Ngày khởi hành</span><input type="date" id="f_date" value="${new Date(Date.now()+864e5*7).toISOString().slice(0,10)}"></label>
+    </div>
+    <div class="row">
+      <label><span>Số ngày</span><input type="number" id="f_days" min="1" max="7" value="${pendingDays}"></label>
+      <label><span>Tổng ngân sách (nghìn đồng)</span><input type="number" id="f_budget" step="500" value="5000"></label>
+    </div>
+    <div class="row">
+      ${pick("food", o.food)}${pick("intensity", o.intensity)}
+    </div>
+    <div class="row">
+      ${pick("company", o.company)}${pick("style", o.style)}
+    </div>
+    <button onclick="runPlan()">Lên kế hoạch</button>
+    <ul class="steps" id="steps"></ul>
+    <div class="result" id="result"></div>
+  </div>`;
+}
+
+function runPlan() {
+  const body = {
+    city: document.getElementById("f_city").value.trim(),
+    start_date: document.getElementById("f_date").value,
+    days: +document.getElementById("f_days").value,
+    budget_total: +document.getElementById("f_budget").value * 1000,
+    preferences: {
+      food: document.getElementById("pref_food").value,
+      intensity: document.getElementById("pref_intensity").value,
+      company: document.getElementById("pref_company").value,
+      style: document.getElementById("pref_style").value,
+    },
+  };
+  const steps = document.getElementById("steps");
+  const result = document.getElementById("result");
+  steps.innerHTML = "";
+  result.innerHTML = "<p class='sub'>Đang chạy, thường mất 1–2 phút…</p>";
+
+  streamPlan(body, msg => {
+    if (msg.step) steps.innerHTML += `<li>${esc(msg.step)}</li>`;
+    if (msg.error) result.innerHTML = `<p class="err">Lỗi: ${esc(msg.error)}</p>`;
+    if (msg.done) {
+      const warn = (msg.warnings || []).map(w => `<li>${esc(w)}</li>`).join("");
+      result.innerHTML = `<p><a href="/output/${esc(msg.file)}" target="_blank">Mở kế hoạch →</a></p>
+        ${warn ? `<ul class="steps">${warn}</ul>` : ""}`;
+    }
+  });
+}
+
+// SSE qua POST: fetch + đọc stream thủ công (EventSource chỉ hỗ trợ GET).
+async function streamPlan(body, onMessage) {
+  const res = await fetch("/api/plan", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop();
+    for (const part of parts) {
+      if (part.startsWith("data: ")) onMessage(JSON.parse(part.slice(6)));
+    }
+  }
+}
+
+async function post(url, body) {
+  const res = await fetch(url, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+</script>
+</body>
+</html>

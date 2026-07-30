@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kế hoạch {{ request.days }} ngày tại {{ request.city }}</title>
+<style>
+  /* Khong dung CDN de file mo duoc ca khi khong co mang. */
+  :root { --ink:#1c1917; --muted:#78716c; --line:#e7e5e4; --bg:#faf9f7; --warn:#b45309; --warn-bg:#fffbeb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.6 -apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  .wrap { max-width:820px; margin:0 auto; padding:32px 20px 64px; }
+
+  header h1 { font-size:1.9rem; margin:0 0 6px; letter-spacing:-.02em; }
+  header .sub { color:var(--muted); font-size:.95rem; }
+
+  .warn { background:var(--warn-bg); border-left:4px solid var(--warn); border-radius:0 8px 8px 0;
+          padding:14px 16px; margin:24px 0; }
+  .warn h3 { margin:0 0 8px; font-size:.95rem; color:var(--warn); }
+  .warn ul { margin:0; padding-left:20px; font-size:.9rem; }
+
+  .money { display:flex; flex-wrap:wrap; gap:12px; margin:24px 0; }
+  .money div { flex:1 1 130px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .money span { display:block; color:var(--muted); font-size:.78rem; text-transform:uppercase; letter-spacing:.04em; }
+  .money b { font-size:1.15rem; font-weight:600; }
+  .money .over b { color:var(--warn); }
+
+  h2 { font-size:1.05rem; margin:36px 0 12px; padding-bottom:8px; border-bottom:1px solid var(--line); }
+  h2 small { float:right; font-weight:400; color:var(--muted); font-size:.85rem; }
+
+  .card { display:flex; gap:14px; background:#fff; border:1px solid var(--line);
+          border-radius:10px; padding:14px; margin-bottom:12px; }
+  .card img { width:104px; height:104px; object-fit:cover; border-radius:8px; flex-shrink:0; }
+  .card .body { flex:1; min-width:0; }
+  .slot { display:inline-block; background:#f5f5f4; color:var(--muted); font-size:.72rem;
+          padding:2px 8px; border-radius:99px; text-transform:uppercase; letter-spacing:.05em; }
+  .card h3 { margin:6px 0 4px; font-size:1.05rem; }
+  .card h3 a { color:inherit; text-decoration:none; border-bottom:1px solid var(--line); }
+  .card h3 a:hover { border-color:var(--ink); }
+  .why { color:var(--muted); font-size:.9rem; margin:0 0 8px; }
+  .meta { font-size:.85rem; color:var(--muted); }
+  .meta .price { color:var(--ink); font-weight:600; }
+  .meta .price.expensive { color:var(--warn); }
+  .alt { margin-top:8px; font-size:.83rem; color:var(--muted); }
+  .alt a { color:var(--muted); }
+
+  footer { margin-top:48px; padding-top:16px; border-top:1px solid var(--line);
+           color:var(--muted); font-size:.82rem; }
+
+  @media (max-width:520px) { .card { flex-direction:column; } .card img { width:100%; height:150px; } }
+  @media print { body { background:#fff; } .card { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>{{ request.city }} &middot; {{ request.days }} ngày</h1>
+  <div class="sub">Khởi hành {{ request.start_date }} &middot; {{ request.preferences.as_prompt() }}</div>
+</header>
+
+{% if warnings %}
+<div class="warn">
+  <h3>Cần lưu ý</h3>
+  <ul>{% for w in warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+{% if budget %}
+<div class="money">
+  <div><span>Chỗ ở</span><b>{{ budget.stay|vnd }}</b></div>
+  <div><span>Ăn uống</span><b>{{ budget.food|vnd }}</b></div>
+  <div><span>Tham quan</span><b>{{ budget.play|vnd }}</b></div>
+  <div class="{% if budget.over %}over{% endif %}">
+    <span>Tổng ước tính</span><b>{{ budget.total|vnd }}</b>
+  </div>
+</div>
+{% endif %}
+
+{% if hotels %}
+<h2>Chỗ ở gợi ý</h2>
+{% for h in hotels[:3] %}
+<div class="card">
+  <div class="body">
+    <span class="slot">{{ "Đề xuất" if loop.first else "Phương án khác" }}</span>
+    <h3><a href="{{ h.maps_url }}" target="_blank" rel="noopener">{{ h.name }}</a></h3>
+    {% if h.why %}<p class="why">{{ h.why }}</p>{% endif %}
+    <div class="meta">
+      <span class="price">{{ h.price_text }}</span>/đêm
+      {% if h.area %} &middot; {{ h.area }}{% endif %}
+      {% if h.rating %} &middot; {{ h.rating }}/5{% endif %}
+      {% if h.source_url %} &middot; <a href="{{ h.source_url }}" target="_blank" rel="noopener">nguồn</a>{% endif %}
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% endif %}
+
+{% for day in days %}
+<h2>
+  Ngày {{ day.day }} &middot; {{ day.date }}
+  {% if day.weather %}<small>{{ day.weather }}{% if day.rainy %} — nên ưu tiên trong nhà{% endif %}</small>{% endif %}
+</h2>
+
+{% for item in day.items %}
+<div class="card">
+  {% if item.place.image_url %}<img src="{{ item.place.image_url }}" alt="{{ item.place.name }}" loading="lazy">{% endif %}
+  <div class="body">
+    <span class="slot">{{ item.slot }}</span>
+    <h3><a href="{{ item.place.maps_url }}" target="_blank" rel="noopener">{{ item.place.name }}</a></h3>
+    {% if item.place.why %}<p class="why">{{ item.place.why }}</p>{% endif %}
+    <div class="meta">
+      <span class="price {% if item.place.price_avg > 500000 %}expensive{% endif %}">{{ item.place.price_text }}</span>
+      {% if item.place.rating %} &middot; {{ item.place.rating }}/5{% endif %}
+      {% if item.place.area %} &middot; {{ item.place.area }}{% endif %}
+      {% if item.note %} &middot; {{ item.note }}{% endif %}
+      {% if item.place.source_url %} &middot; <a href="{{ item.place.source_url }}" target="_blank" rel="noopener">nguồn</a>{% endif %}
+    </div>
+    {% if item.alternatives %}
+    <div class="alt">Thay thế:
+      {% for a in item.alternatives %}<a href="{{ a.maps_url }}" target="_blank" rel="noopener">{{ a.name }}</a>{% if not loop.last %} &middot; {% endif %}{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% else %}
+<p class="why">Không tìm được đủ địa điểm cho ngày này.</p>
+{% endfor %}
+{% endfor %}
+
+<footer>
+  Tạo lúc {{ generated_at }} bằng TourPlanner. Mọi mức giá đều là <b>ước tính</b>,
+  tổng hợp từ kết quả tìm kiếm web — hãy kiểm tra lại trước khi đặt.
+  Quán ăn ở Việt Nam thay đổi nhanh, nên xác nhận giờ mở cửa qua link Google Maps.
+</footer>
+
+</div>
+</body>
+</html>
